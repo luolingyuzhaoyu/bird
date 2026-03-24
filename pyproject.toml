@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "birdburst-studio"
+version = "0.1.0"
+description = "Auto-grouping burst bird photos using multi-dimensional similarity scoring"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.6",
+    "opencv-python-headless>=4.8",
+    "numpy>=1.24",
+    "scikit-image>=0.21",
+    "Pillow>=10.0",
+    "onnxruntime>=1.16",
+    "imagehash>=4.3",
+    "scipy>=1.11",
+]

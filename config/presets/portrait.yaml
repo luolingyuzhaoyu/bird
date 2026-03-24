@@ -1,0 +1,10 @@
+# 人像预设 - SSIM权重高，关注结构相似度
+name: "人像摄影"
+description: "适合人像连拍筛选"
+similarity_threshold: 0.60
+time_interval_ms: 800.0
+weight_time: 0.25
+weight_ssim: 0.35
+weight_phash: 0.2
+weight_feature: 0.2
+ssim_center_ratio: 0.7

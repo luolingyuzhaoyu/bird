@@ -1,0 +1,10 @@
+# 飞鸟连拍预设 - 时间间隔短，时间权重高
+name: "飞鸟连拍"
+description: "适合高速连拍的飞鸟摄影"
+similarity_threshold: 0.70
+time_interval_ms: 200.0
+weight_time: 0.4
+weight_ssim: 0.25
+weight_phash: 0.15
+weight_feature: 0.2
+ssim_center_ratio: 0.6

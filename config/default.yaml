@@ -1,0 +1,8 @@
+# 默认配置
+similarity_threshold: 0.65
+time_interval_ms: 500.0
+weight_time: 0.3
+weight_ssim: 0.25
+weight_phash: 0.2
+weight_feature: 0.25
+ssim_center_ratio: 0.6

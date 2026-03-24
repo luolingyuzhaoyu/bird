@@ -1,0 +1,11 @@
+PySide6==6.7.3
+opencv-python-headless>=4.8
+numpy>=1.24
+scikit-image>=0.21
+Pillow>=10.0
+onnxruntime>=1.16
+imagehash>=4.3
+scipy>=1.11
+rawpy>=0.20
+pyexiv2>=2.10
+pyyaml>=6.0

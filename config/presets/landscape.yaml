@@ -1,0 +1,10 @@
+# 风光预设 - 时间间隔长，特征权重高
+name: "风光摄影"
+description: "适合风光包围曝光筛选"
+similarity_threshold: 0.55
+time_interval_ms: 3000.0
+weight_time: 0.2
+weight_ssim: 0.25
+weight_phash: 0.25
+weight_feature: 0.3
+ssim_center_ratio: 0.5
