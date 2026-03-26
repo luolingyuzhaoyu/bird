@@ -4,10 +4,14 @@ import os
 import urllib.request
 from typing import Callable, Optional
 
-MODEL_FILENAME = "mobilenetv3_small.onnx"
-MODEL_URL = (
+FEATURE_MODEL_FILENAME = "mobilenetv3_small.onnx"
+FEATURE_MODEL_URL = (
     "https://github.com/onnx/models/raw/main/validated/vision/classification/"
     "mobilenet/model/mobilenetv3-small-100_224_1.0_float.onnx"
+)
+BIRD_DETECTOR_MODEL_FILENAME = "yolo11n.onnx"
+BIRD_DETECTOR_MODEL_URL = (
+    "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n.onnx"
 )
 
 _RESOURCES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "resources")
@@ -15,7 +19,12 @@ _RESOURCES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
 
 def get_model_path() -> str:
     """Return the expected local path for the ONNX model."""
-    return os.path.join(_RESOURCES_DIR, MODEL_FILENAME)
+    return os.path.join(_RESOURCES_DIR, FEATURE_MODEL_FILENAME)
+
+
+def get_bird_detector_model_path() -> str:
+    """Return the expected local path for the bird detector model."""
+    return os.path.join(_RESOURCES_DIR, BIRD_DETECTOR_MODEL_FILENAME)
 
 
 def is_model_available() -> bool:
@@ -23,7 +32,32 @@ def is_model_available() -> bool:
     return os.path.isfile(get_model_path())
 
 
+def is_bird_detector_available() -> bool:
+    """Check whether the bird detector model exists on disk."""
+    return os.path.isfile(get_bird_detector_model_path())
+
+
 def download_model(
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> str:
+    """Download the feature-extraction model."""
+    return _download_to_path(FEATURE_MODEL_URL, get_model_path(), progress_cb)
+
+
+def download_bird_detector_model(
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> str:
+    """Download the bird detector model."""
+    return _download_to_path(
+        BIRD_DETECTOR_MODEL_URL,
+        get_bird_detector_model_path(),
+        progress_cb,
+    )
+
+
+def _download_to_path(
+    url: str,
+    dest: str,
     progress_cb: Optional[Callable[[int, int], None]] = None,
 ) -> str:
     """Download the ONNX model to the resources directory.
@@ -39,9 +73,8 @@ def download_model(
         urllib.error.URLError: On network failure.
     """
     os.makedirs(_RESOURCES_DIR, exist_ok=True)
-    dest = get_model_path()
 
-    req = urllib.request.Request(MODEL_URL)
+    req = urllib.request.Request(url, headers={"User-Agent": "BirdBurst-Studio"})
     with urllib.request.urlopen(req) as response:
         total = int(response.headers.get("Content-Length", -1))
         downloaded = 0

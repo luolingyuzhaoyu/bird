@@ -2,6 +2,7 @@
 
 import sys
 import os
+os.environ["BIRDBURST_SKIP_MODEL_PROMPTS"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 print("=" * 60)

@@ -1,6 +1,7 @@
 """Image similarity metrics: SSIM, pHash, cosine similarity."""
 
 import numpy as np
+import cv2
 import imagehash
 from PIL import Image
 from skimage.metrics import structural_similarity
@@ -32,7 +33,16 @@ def compute_ssim(img_a: np.ndarray, img_b: np.ndarray, center_ratio: float = 0.6
     a = _to_gray(_center_crop(img_a))
     b = _to_gray(_center_crop(img_b))
 
-    return float(structural_similarity(a, b, data_range=a.max() - a.min()))
+    if a.shape != b.shape:
+        target_h = max(8, min(a.shape[0], b.shape[0]))
+        target_w = max(8, min(a.shape[1], b.shape[1]))
+        a = cv2.resize(a, (target_w, target_h), interpolation=cv2.INTER_AREA)
+        b = cv2.resize(b, (target_w, target_h), interpolation=cv2.INTER_AREA)
+
+    data_min = min(float(a.min()), float(b.min()))
+    data_max = max(float(a.max()), float(b.max()))
+    data_range = max(data_max - data_min, 1.0)
+    return float(structural_similarity(a, b, data_range=data_range))
 
 
 def compute_phash(img: Image.Image) -> imagehash.ImageHash:

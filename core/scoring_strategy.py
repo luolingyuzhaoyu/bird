@@ -1,10 +1,7 @@
 """Pluggable scoring strategy system."""
 
 from abc import ABC, abstractmethod
-from typing import Any
 import math
-import numpy as np
-from datetime import datetime
 
 
 class ScoringStrategy(ABC):
@@ -54,10 +51,17 @@ class SSIMStrategy(ScoringStrategy):
 
     def compute_score(self, path_a, path_b, meta_a, meta_b, **kwargs) -> float:
         from core.image_loader import load_as_cv2
+        from core.roi_utils import crop_cv2_image
         from core.similarity import compute_ssim
 
         img_a = load_as_cv2(path_a)
         img_b = load_as_cv2(path_b)
+        bbox_a = meta_a.get("bird_bbox")
+        bbox_b = meta_b.get("bird_bbox")
+        if bbox_a is not None and bbox_b is not None:
+            img_a = crop_cv2_image(img_a, bbox_a)
+            img_b = crop_cv2_image(img_b, bbox_b)
+            return compute_ssim(img_a, img_b, center_ratio=1.0)
         return compute_ssim(img_a, img_b, center_ratio=self.center_ratio)
 
     def get_name(self) -> str:
@@ -69,7 +73,12 @@ class PHashStrategy(ScoringStrategy):
 
     def compute_score(self, path_a, path_b, meta_a, meta_b, **kwargs) -> float:
         from core.similarity import compute_phash_distance
-        return 1.0 - compute_phash_distance(meta_a["phash"], meta_b["phash"])
+        if meta_a.get("roi_phash") is not None and meta_b.get("roi_phash") is not None:
+            return 1.0 - compute_phash_distance(meta_a["roi_phash"], meta_b["roi_phash"])
+        return 1.0 - compute_phash_distance(
+            meta_a["phash"],
+            meta_b["phash"],
+        )
 
     def get_name(self) -> str:
         return "感知哈希"
@@ -81,9 +90,15 @@ class FeatureStrategy(ScoringStrategy):
     def compute_score(self, path_a, path_b, meta_a, meta_b, **kwargs) -> float:
         from core.similarity import compute_cosine_similarity
 
-        if meta_a["features"] is None or meta_b["features"] is None:
+        if meta_a.get("roi_features") is not None and meta_b.get("roi_features") is not None:
+            feat_a = meta_a["roi_features"]
+            feat_b = meta_b["roi_features"]
+        else:
+            feat_a = meta_a.get("features")
+            feat_b = meta_b.get("features")
+        if feat_a is None or feat_b is None:
             return 0.0
-        return compute_cosine_similarity(meta_a["features"], meta_b["features"])
+        return compute_cosine_similarity(feat_a, feat_b)
 
     def get_name(self) -> str:
         return "深度特征"

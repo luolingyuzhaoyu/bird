@@ -13,7 +13,9 @@ from PIL import Image
 
 from core.exif_reader import extract_timestamp
 from core.image_loader import ALL_SUPPORTED_EXTENSIONS, load_as_cv2, load_as_pil
+from core.roi_utils import crop_cv2_image, crop_pil_image, expand_bbox
 from core.sharpness import compute_sharpness
+from core.sharpness import compute_sharpness_array
 from core.similarity import (
     compute_cosine_similarity,
     compute_phash,
@@ -31,6 +33,9 @@ class ScoringConfig:
     weight_phash: float = 0.2
     weight_feature: float = 0.25
     ssim_center_ratio: float = 0.6
+    use_bird_roi: bool = True
+    bird_confidence_threshold: float = 0.25
+    bird_roi_padding: float = 0.12
 
 
 class BurstGrouper:
@@ -40,10 +45,12 @@ class BurstGrouper:
         self,
         config: ScoringConfig,
         feature_extractor: Any | None = None,
+        bird_detector: Any | None = None,
         use_strategy_system: bool = False,
     ) -> None:
         self.config = config
         self.feature_extractor = feature_extractor
+        self.bird_detector = bird_detector
         self.use_strategy_system = use_strategy_system
 
         # Initialize strategy registry if enabled
@@ -82,27 +89,84 @@ class BurstGrouper:
         paths: list[str],
         progress_cb: Callable[[int, int, str], None] | None = None,
     ) -> dict[str, dict]:
-        """Extract timestamp, phash, and features for each image."""
+        """Extract timestamp, detector output, hashes, and features for each image."""
         meta: dict[str, dict] = {}
         total = len(paths)
         for i, p in enumerate(paths):
             timestamp = extract_timestamp(p)
             img = load_as_pil(p)
+            img_bgr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
             phash = compute_phash(img)
             features: np.ndarray | None = None
             if self.feature_extractor is not None:
                 try:
-                    features = self.feature_extractor.extract(p)
+                    features = self.feature_extractor.extract_image(img)
                 except Exception:
                     features = None
+
+            detection = None
+            bird_bbox = None
+            bird_confidence = None
+            roi_img = None
+            roi_bgr = None
+            if self.bird_detector is not None and self.config.use_bird_roi:
+                try:
+                    detection = self.bird_detector.detect_image(img)
+                except Exception:
+                    detection = None
+                if detection is not None:
+                    bird_bbox = expand_bbox(
+                        detection.bbox,
+                        img.size,
+                        padding_ratio=self.config.bird_roi_padding,
+                    )
+                    bird_confidence = float(detection.confidence)
+                    roi_img = crop_pil_image(img, bird_bbox)
+                    roi_bgr = crop_cv2_image(img_bgr, bird_bbox)
+
+            roi_phash = compute_phash(roi_img) if roi_img is not None else None
+            roi_features: np.ndarray | None = None
+            if roi_img is not None and self.feature_extractor is not None:
+                try:
+                    roi_features = self.feature_extractor.extract_image(roi_img)
+                except Exception:
+                    roi_features = None
+
             meta[p] = {
                 "timestamp": timestamp,
+                "image_size": img.size,
                 "phash": phash,
                 "features": features,
+                "sharpness": compute_sharpness_array(img_bgr),
+                "bird_bbox": bird_bbox,
+                "bird_confidence": bird_confidence,
+                "roi_phash": roi_phash,
+                "roi_features": roi_features,
+                "roi_sharpness": compute_sharpness_array(roi_bgr) if roi_bgr is not None else None,
             }
             if progress_cb is not None:
                 progress_cb(i + 1, total, os.path.basename(p))
         return meta
+
+    @staticmethod
+    def _load_similarity_region(path: str, meta_item: dict) -> np.ndarray:
+        img = load_as_cv2(path)
+        bbox = meta_item.get("bird_bbox")
+        if bbox is not None:
+            return crop_cv2_image(img, bbox)
+        return img
+
+    @staticmethod
+    def _pair_phashes(meta_a: dict, meta_b: dict):
+        if meta_a.get("roi_phash") is not None and meta_b.get("roi_phash") is not None:
+            return meta_a["roi_phash"], meta_b["roi_phash"]
+        return meta_a["phash"], meta_b["phash"]
+
+    @staticmethod
+    def _pair_features(meta_a: dict, meta_b: dict):
+        if meta_a.get("roi_features") is not None and meta_b.get("roi_features") is not None:
+            return meta_a["roi_features"], meta_b["roi_features"]
+        return meta_a.get("features"), meta_b.get("features")
 
     def compute_pair_score(
         self, path_a: str, path_b: str, meta: dict[str, dict]
@@ -124,19 +188,23 @@ class BurstGrouper:
         )
         time_score = math.exp(-delta / cfg.time_interval_ms)
 
-        img_a = load_as_cv2(path_a)
-        img_b = load_as_cv2(path_b)
-        ssim_score = compute_ssim(img_a, img_b, center_ratio=cfg.ssim_center_ratio)
+        use_roi_ssim = ma.get("bird_bbox") is not None and mb.get("bird_bbox") is not None
+        if use_roi_ssim:
+            img_a = self._load_similarity_region(path_a, ma)
+            img_b = self._load_similarity_region(path_b, mb)
+        else:
+            img_a = load_as_cv2(path_a)
+            img_b = load_as_cv2(path_b)
+        ssim_center_ratio = 1.0 if use_roi_ssim else cfg.ssim_center_ratio
+        ssim_score = compute_ssim(img_a, img_b, center_ratio=ssim_center_ratio)
 
-        phash_score = 1.0 - compute_phash_distance(ma["phash"], mb["phash"])
+        phash_a, phash_b = self._pair_phashes(ma, mb)
+        phash_score = 1.0 - compute_phash_distance(phash_a, phash_b)
 
-        has_features = (
-            ma["features"] is not None and mb["features"] is not None
-        )
+        features_a, features_b = self._pair_features(ma, mb)
+        has_features = features_a is not None and features_b is not None
         if has_features:
-            feature_score = compute_cosine_similarity(
-                ma["features"], mb["features"]
-            )
+            feature_score = compute_cosine_similarity(features_a, features_b)
             weights = (cfg.weight_time, cfg.weight_ssim, cfg.weight_phash, cfg.weight_feature)
             scores = (time_score, ssim_score, phash_score, feature_score)
         else:
@@ -176,12 +244,22 @@ class BurstGrouper:
         return groups
 
     def rank_sharpness(
-        self, group: list[str]
+        self,
+        group: list[str],
+        meta: dict[str, dict] | None = None,
     ) -> list[tuple[str, float, bool]]:
         """Rank images in a group by sharpness, descending."""
         scored: list[tuple[str, float]] = []
         for p in group:
-            scored.append((p, compute_sharpness(p)))
+            if meta is not None and p in meta:
+                sharpness = meta[p].get("roi_sharpness")
+                if sharpness is None:
+                    sharpness = meta[p].get("sharpness")
+                if sharpness is None:
+                    sharpness = compute_sharpness(p)
+            else:
+                sharpness = compute_sharpness(p)
+            scored.append((p, float(sharpness)))
         scored.sort(key=lambda x: x[1], reverse=True)
 
         best = scored[0][1] if scored else 0.0
